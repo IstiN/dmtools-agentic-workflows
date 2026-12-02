@@ -53,11 +53,9 @@ on:
 permissions:
   actions: read
   contents: read
-  # issues: write is needed ONLY once a repo opts into real filing
-  # (dryRun: false in its config). Until then every path here is a no-op
-  # or a dry run — the gate and the dryRun default keep the dormant lane
-  # read-only in practice.
-  issues: write
+  # NOTE: issues: write is deliberately NOT workflow-level. It is scoped
+  # to the analyst job only (see its permissions block) — the defender
+  # tick stays read-only even on a repo opted into real filing.
 
 # Per-ref group (polygon precedent): overlapping manual dispatches on the
 # same ref queue instead of double-ticking the evidence window.
@@ -66,9 +64,22 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Freeze contract: agent code + CLI resolve from CALLER repo variables.
+  # Freeze contract: agent pack + dmtools CLI resolve from CALLER repo
+  # variables (vars.AGENTS_VERSION / vars.DMTOOLS_VERSION, 'latest'
+  # default). FA_VERSION has NO knob: the fa CLI always installs at
+  # latest (FA_VERSION: latest in the install steps) by design.
   AGENTS_VERSION: ${{ vars.AGENTS_VERSION || 'latest' }}
   DMTOOLS_VERSION: ${{ vars.DMTOOLS_VERSION || 'latest' }}
+  # Code-pin contract (immutable commit SHAs; bump = edit these two
+  # values): the executed kit scripts and the agents setup/ tree are
+  # fetched from these commits, never from a moving branch head — a
+  # main-HEAD fetch would let a future push run arbitrary code here
+  # with SOURCE_GITHUB_TOKEN in env. Bump AGENTS_SETUP_SHA together
+  # with an AGENTS_VERSION bump when the new release changes setup/.
+  #   KIT_SHA          — IstiN/dmtools-agentic-workflows main (kit scripts)
+  #   AGENTS_SETUP_SHA — IstiN/dmtools-agents main (setup/ tree)
+  KIT_SHA: 'a2c95163325926e50a00b24649b22bd338a21e53'
+  AGENTS_SETUP_SHA: '748f60b8b084f99333106b4060dbcabd5aa0187c'
 
 jobs:
   defender:
@@ -92,20 +103,27 @@ jobs:
         run: |
           set -euo pipefail
           extract_block() {
-            # Brace-counting awk: prints the `name: { ... },` block from
-            # .dmtools/config.js, nested objects included; empty when the
-            # block or the file is absent (which means OFF).
-            awk -v name="$1" '
-              !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
-              on {
-                print
-                d += gsub(/\{/, "{") - gsub(/\}/, "}")
-                if (d == 0) exit
-              }
-            ' .dmtools/config.js 2>/dev/null || true
+            # Brace-counting awk over the config with full-line comments
+            # stripped first (a commented-out block must stay OFF): prints
+            # the `name: { ... },` block from .dmtools/config.js, nested
+            # objects included; empty when the block or the file is absent
+            # (which means OFF — fail closed).
+            grep -vE '^[[:space:]]*(//|/\*|\*)' .dmtools/config.js 2>/dev/null \
+              | awk -v name="$1" '
+                  !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
+                  on {
+                    print
+                    d += gsub(/\{/, "{") - gsub(/\}/, "}")
+                    if (d == 0) exit
+                  }
+                ' || true
           }
           BLOCK="$(extract_block tokenBurnDefender)"
-          ENABLED="$(grep -E '(^|[[:space:],{])enabled[[:space:]]*:[[:space:]]*true([[:space:]]*,)?[[:space:]]*$' <<<"$BLOCK" | head -1 || true)"
+          # "Exactly true" on BOTH documented config shapes: the single-line
+          # `tokenBurnDefender: { enabled: true, ... },` and the multi-line
+          # block form both match; false, quoted, enabledX and commented-out
+          # lines do not (fail closed).
+          ENABLED="$(grep -E '(^|[[:space:],{])enabled[[:space:]]*:[[:space:]]*true([[:space:],}]|$)' <<<"$BLOCK" | head -1 || true)"
           if [ -z "$ENABLED" ]; then
             echo "::notice::token-burn: disabled for this repo — skipping"
             echo "token-burn: disabled for this repo — skipping"
@@ -136,7 +154,9 @@ jobs:
           # PAT, not github.token: fa ships from the PRIVATE harness repo —
           # github.token cannot even list its releases (silent asset-less).
           GH_TOKEN: ${{ secrets.SOURCE_GITHUB_TOKEN }}
-          DMTOOLS_VERSION: latest
+          # DMTOOLS_VERSION comes from the workflow env (vars.DMTOOLS_VERSION
+          # knob, 'latest' default; resolved to a real tag below). FA_VERSION
+          # stays latest — no knob by design (see env contract).
           FA_VERSION: latest
           DMTOOLS_GITHUB_TOKEN: ${{ secrets.SOURCE_GITHUB_TOKEN }}
         run: |
@@ -144,7 +164,7 @@ jobs:
           KIT="$RUNNER_TEMP/factory-kit"
           git init -q "$KIT"
           git -C "$KIT" remote add origin https://github.com/IstiN/dmtools-agentic-workflows
-          git -C "$KIT" fetch -q --depth 1 origin main
+          git -C "$KIT" fetch -q --depth 1 origin "${KIT_SHA}"  # code-pin (immutable), see env contract
           git -C "$KIT" checkout -q FETCH_HEAD
           if [ "${DMTOOLS_VERSION}" = "latest" ]; then
             # GITHUB_ENV writes only reach LATER steps — resolve inline instead
@@ -157,7 +177,7 @@ jobs:
           AG="$RUNNER_TEMP/dmtools-agents"
           git init -q "$AG"
           git -C "$AG" remote add origin https://github.com/IstiN/dmtools-agents
-          git -C "$AG" fetch -q --depth 1 origin main
+          git -C "$AG" fetch -q --depth 1 origin "${AGENTS_SETUP_SHA}"  # code-pin (immutable), see env contract
           git -C "$AG" sparse-checkout set setup
           git -C "$AG" checkout -q FETCH_HEAD
           export FACTORY_ROOT="$AG"
@@ -253,6 +273,14 @@ jobs:
     # when job 1 ran enabled AND its verdict carries strikes. Layer 2 is
     # the tokenBurnAnalyst.enabled config gate inside the job.
     if: needs.defender.outputs.enabled == 'true' && needs.defender.outputs.strikes == 'true'
+    # issues: write lives HERE and only here: the analyst is the only job
+    # that may file, and only once a repo opts into real filing (dryRun:
+    # false in its config). Job-level permissions REPLACE the workflow
+    # set, so the reads (actions/contents) are repeated explicitly.
+    permissions:
+      actions: read
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -265,11 +293,14 @@ jobs:
         id: agate
         run: |
           set -euo pipefail
-          BLOCK="$(awk -v name="tokenBurnAnalyst" '
-            !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
-            on { print; d += gsub(/\{/, "{") - gsub(/\}/, "}"); if (d == 0) exit }
-          ' .dmtools/config.js 2>/dev/null || true)"
-          ENABLED="$(grep -E '(^|[[:space:],{])enabled[[:space:]]*:[[:space:]]*true([[:space:]]*,)?[[:space:]]*$' <<<"$BLOCK" | head -1 || true)"
+          BLOCK="$(grep -vE '^[[:space:]]*(//|/\*|\*)' .dmtools/config.js 2>/dev/null \
+            | awk -v name="tokenBurnAnalyst" '
+                !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
+                on { print; d += gsub(/\{/, "{") - gsub(/\}/, "}"); if (d == 0) exit }
+              ' || true)"
+          # Same dual-shape, fail-closed "exactly true" match as the
+          # defender gate (single-line + multi-line block forms).
+          ENABLED="$(grep -E '(^|[[:space:],{])enabled[[:space:]]*:[[:space:]]*true([[:space:],}]|$)' <<<"$BLOCK" | head -1 || true)"
           if [ -z "$ENABLED" ]; then
             echo "::notice::analyst disabled — strike evidence stays in the tick verdict"
             echo "analyst disabled — strike evidence stays in the tick verdict"
@@ -304,7 +335,9 @@ jobs:
           # PAT, not github.token: fa ships from the PRIVATE harness repo —
           # github.token cannot even list its releases (silent asset-less).
           GH_TOKEN: ${{ secrets.SOURCE_GITHUB_TOKEN }}
-          DMTOOLS_VERSION: latest
+          # DMTOOLS_VERSION comes from the workflow env (vars.DMTOOLS_VERSION
+          # knob, 'latest' default; resolved to a real tag below). FA_VERSION
+          # stays latest — no knob by design (see env contract).
           FA_VERSION: latest
           DMTOOLS_GITHUB_TOKEN: ${{ secrets.SOURCE_GITHUB_TOKEN }}
         run: |
@@ -312,7 +345,7 @@ jobs:
           KIT="$RUNNER_TEMP/factory-kit"
           git init -q "$KIT"
           git -C "$KIT" remote add origin https://github.com/IstiN/dmtools-agentic-workflows
-          git -C "$KIT" fetch -q --depth 1 origin main
+          git -C "$KIT" fetch -q --depth 1 origin "${KIT_SHA}"  # code-pin (immutable), see env contract
           git -C "$KIT" checkout -q FETCH_HEAD
           if [ "${DMTOOLS_VERSION}" = "latest" ]; then
             # GITHUB_ENV writes only reach LATER steps — resolve inline instead
@@ -325,7 +358,7 @@ jobs:
           AG="$RUNNER_TEMP/dmtools-agents"
           git init -q "$AG"
           git -C "$AG" remote add origin https://github.com/IstiN/dmtools-agents
-          git -C "$AG" fetch -q --depth 1 origin main
+          git -C "$AG" fetch -q --depth 1 origin "${AGENTS_SETUP_SHA}"  # code-pin (immutable), see env contract
           git -C "$AG" sparse-checkout set setup
           git -C "$AG" checkout -q FETCH_HEAD
           export FACTORY_ROOT="$AG"
