@@ -213,12 +213,16 @@ jobs:
           # only where the repo sets dryRun: false explicitly. Belt and
           # suspenders: the pack entry defaults dryRun true too, and the
           # gate above had to say enabled: true for this step to run.
-          BLOCK="$(awk -v name="tokenBurnDefender" '
-            !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
-            on { print; d += gsub(/\{/, "{") - gsub(/\}/, "}"); if (d == 0) exit }
-          ' .dmtools/config.js 2>/dev/null || true)"
+          BLOCK="$(grep -vE '^[[:space:]]*(//|/\*|\*)' .dmtools/config.js 2>/dev/null \
+            | awk -v name="tokenBurnDefender" '
+                !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
+                on { print; d += gsub(/\{/, "{") - gsub(/\}/, "}"); if (d == 0) exit }
+              ' || true)"
           DRY="true"
-          if grep -qE '(^|[[:space:],{])dryRun[[:space:]]*:[[:space:]]*false([[:space:]]*,)?[[:space:]]*$' <<<"$BLOCK"; then
+          # Same dual-shape, fail-toward-dry match as the gate: single-line
+          # and multi-line `dryRun: false` both detected; commented-out
+          # lines never reach the extractor.
+          if grep -qE '(^|[[:space:],{])dryRun[[:space:]]*:[[:space:]]*false([[:space:],}]|$)' <<<"$BLOCK"; then
             DRY="false"
           fi
           echo "defender dryRun: ${DRY} (config knob, default true)"
@@ -389,12 +393,16 @@ jobs:
           MA: ${{ steps.context.outputs.machineAuthor }}
         run: |
           set -euo pipefail
-          BLOCK="$(awk -v name="tokenBurnAnalyst" '
-            !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
-            on { print; d += gsub(/\{/, "{") - gsub(/\}/, "}"); if (d == 0) exit }
-          ' .dmtools/config.js 2>/dev/null || true)"
+          BLOCK="$(grep -vE '^[[:space:]]*(//|/\*|\*)' .dmtools/config.js 2>/dev/null \
+            | awk -v name="tokenBurnAnalyst" '
+                !on && index($0, name) && match($0, name "[[:space:]]*:[[:space:]]*[{]") { on = 1 }
+                on { print; d += gsub(/\{/, "{") - gsub(/\}/, "}"); if (d == 0) exit }
+              ' || true)"
           DRY="true"
-          if grep -qE '(^|[[:space:],{])dryRun[[:space:]]*:[[:space:]]*false([[:space:]]*,)?[[:space:]]*$' <<<"$BLOCK"; then
+          # Same dual-shape, fail-toward-dry match as the gate: single-line
+          # and multi-line `dryRun: false` both detected; commented-out
+          # lines never reach the extractor.
+          if grep -qE '(^|[[:space:],{])dryRun[[:space:]]*:[[:space:]]*false([[:space:],}]|$)' <<<"$BLOCK"; then
             DRY="false"
           fi
           echo "analyst dryRun: ${DRY} (config knob, default true)"
