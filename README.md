@@ -244,6 +244,44 @@ The existing GitHub reusable workflows are unchanged. GitLab callers adopt
 the native templates above at a new immutable SHA; their release-version
 variables remain caller-owned.
 
+## Token-burn defender (optional, disabled by default)
+
+`.github/workflows/factory-token-burn.yml` is a **dormant canonical lane**,
+not a caller stub: a repo copies it (or keeps it dispatch-only) and the
+whole system stays structurally unable to launch until the repo opts in
+through config. The **defender** job is a zero-agent detector: it re-reads
+`.dmtools/config.js` and, only when `tokenBurnDefender.enabled` is exactly
+`true`, runs `token_burn_defender@latest` from the dmtools-agents release —
+a dry-run (default) scan of the machine loop's concluded legs that flags
+**token-burn strikes**: legs that consumed agent tokens but produced no
+landing evidence (green dev with no PR, dead reviews, no-op rework). When
+strikes accumulate past the configured streak threshold, the **analyst**
+job — gated separately on `tokenBurnAnalyst.enabled` AND on the verdict
+actually carrying strikes — runs `token_burn_analyst@latest` with the
+defender's verdict artifact as input to triage the burn (fuse-launched,
+so a healthy repo never pays an analyst token).
+
+**Enable a repo** (no workflow edits; on/off is config):
+
+1. `.dmtools/config.js`: add `tokenBurnDefender: { enabled: true, dryRun: true }`
+   (and `tokenBurnAnalyst: { enabled: true, dryRun: true }` for the
+   analyst). `dryRun` defaults to `true` in the workflow — real filing
+   happens only where a repo sets `dryRun: false` explicitly.
+2. Secrets: `SOURCE_GITHUB_TOKEN` (PAT with repo scope).
+3. ONLY THEN, for continuous watching, add a `schedule` trigger of your
+   own to the copied file (the proven polygon lane ticks every 30
+   minutes). The shipped file is `workflow_dispatch`-only and never
+   self-fires.
+
+**Structural guarantees** (the file is inert on every repo that does not
+opt in): the trigger is `workflow_dispatch` ONLY — no schedule anywhere;
+the config gate is the first meaningful step and exits 0 green on a
+non-opted repo (nothing installs, nothing runs); the analyst needs BOTH
+strikes in the verdict AND its own config gate. Packs resolve as registry
+refs (`token_burn_defender@latest` / `token_burn_analyst@latest`) from the
+dmtools-agents release selected by `vars.AGENTS_VERSION` — the factory
+freeze contract applies unchanged.
+
 ## The SM kicker: why every machine repo needs it
 
 **The problem it solves.** `machine-sm.yml` drives the whole loop from a
