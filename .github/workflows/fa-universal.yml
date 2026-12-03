@@ -293,7 +293,7 @@ jobs:
     steps:
       - name: Restore cached project dependencies
         id: deps-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/fa-deps-cache
           key: fa-deps-v1-${{ inputs.target_repo || github.event.client_payload.target_repo || github.repository }}-latest
@@ -303,6 +303,7 @@ jobs:
       - name: Run Universal FA Agent
         env:
           FA_DEPS_CACHE_DIR: ${{ runner.temp }}/fa-deps-cache
+          FA_DEPS_CACHE_HIT: ${{ steps.deps-cache.outputs.cache-matched-key }}
           # Workflow kit reference (supports immutable SHA/branch from github.workflow_ref)
           AWF_WORKFLOW_REF: ${{ github.workflow_ref }}
           # Inputs (supports workflow_dispatch, workflow_call, repository_dispatch, and direct issue_comment events)
@@ -393,7 +394,7 @@ jobs:
 
       - name: Save project dependencies cache
         if: always() && env.FA_HAS_DEPS_CACHE == 'true' && steps.deps-cache.outputs.cache-matched-key == ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/fa-deps-cache
           key: fa-deps-v1-${{ inputs.target_repo || github.event.client_payload.target_repo || github.repository }}-${{ env.FA_DEPS_CONFIG_HASH }}

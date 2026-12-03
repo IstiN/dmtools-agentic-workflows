@@ -380,7 +380,7 @@ checkout_project_dependencies() {
       local cname
       cname="$(basename "${cached_repo}")"
       if [ ! -d "${abs_dest_root}/${cname}/.git" ]; then
-        cp -a "${cached_repo}" "${abs_dest_root}/${cname}" 2>/dev/null || true
+        mv "${cached_repo}" "${abs_dest_root}/${cname}" 2>/dev/null || cp -a "${cached_repo}" "${abs_dest_root}/${cname}" 2>/dev/null || true
       fi
     done
   fi
@@ -440,7 +440,7 @@ checkout_project_dependencies() {
   for pid in "${pids[@]+"${pids[@]}"}"; do
     wait "${pid}" || true
   done
-  if [ -n "${cache_root}" ] && [ -n "${GITHUB_ENV:-}" ]; then
+  if [ -n "${cache_root}" ] && [ -z "${FA_DEPS_CACHE_HIT:-}" ] && [ -n "${GITHUB_ENV:-}" ]; then
     rm -rf "${cache_root}"
     mkdir -p "${cache_root}"
     for repo_dir in "${abs_dest_root}"/*; do
@@ -557,17 +557,17 @@ build_turn_prompt() {
       rm -f "${comments_tmp}" "${issue_tmp}"
     fi
 
-    if [ -z "${comments_jsonl}" ] && [ -n "${COMMENT_ID}" ] && [ "${COMMENT_ID}" -le "${LAST_COMMENT_ID}" ] 2>/dev/null; then
-      return 1
-    fi
-    if [ -z "${comments_jsonl}" ] && [ -z "${COMMENT_ID}" ] && [ "${ISSUE_BODY_PROCESSED}" = "true" ]; then
-      return 1
-    fi
-
     title="$(printf '%s' "${issue_json}" | jq -r '.title // ""')"
     body="$(printf '%s' "${issue_json}" | jq -r '.body // ""')"
     state="$(printf '%s' "${issue_json}" | jq -r '.state // "open"')"
     is_pr="$(printf '%s' "${issue_json}" | jq -r 'if .pull_request != null then "Pull Request" else "Issue" end')"
+
+    if [ -z "${comments_jsonl}" ] && [ -n "${COMMENT_ID}" ] && [ "${COMMENT_ID}" -le "${LAST_COMMENT_ID}" ] 2>/dev/null; then
+      return 1
+    fi
+    if [ -z "${comments_jsonl}" ] && [ -z "${COMMENT_ID}" ] && [ "${ISSUE_BODY_PROCESSED}" = "true" ] && { [ -z "${PROMPT_TEXT}" ] || [ "${PROMPT_TEXT}" = "${body}" ]; }; then
+      return 1
+    fi
     {
       echo "# Context: ${TARGET_REPO} ${is_pr} #${ISSUE_NUMBER} (${state})"
       echo "**Title:** ${title}"
@@ -746,6 +746,24 @@ run_fa_turn() {
 
   echo "🚀 Executing: ${cmd[*]} (FA_PROVIDER_TYPE=${FA_PROVIDER_TYPE:-})"
   "${cmd[@]}" | tee "${reply_file}"
+
+  # Extract only the final assistant response from the session JSONL so intermediate
+  # tool-planning thoughts (before tool calls) are not posted into the SCM comment.
+  local latest_jsonl clean_reply
+  latest_jsonl="$(find "${SESSION_ROOT}" -name '*.jsonl' -type f -print0 2>/dev/null | xargs -0 ls -t 2>/dev/null | head -n 1 || true)"
+  if [ -n "${latest_jsonl}" ] && [ -f "${latest_jsonl}" ] && command -v jq >/dev/null 2>&1; then
+    clean_reply="$(jq -rs '
+      [ .[]
+        | select(.type == "message" and .message.role == "assistant")
+        | [ (.message.content // [])[] | select(.type == "text") | .text ]
+        | join("")
+        | select(length > 0)
+      ] | last // empty
+    ' "${latest_jsonl}" 2>/dev/null || true)"
+    if [ -n "${clean_reply}" ]; then
+      printf '%s\n' "${clean_reply}" > "${reply_file}"
+    fi
+  fi
 }
 
 post_scm_reply() {
