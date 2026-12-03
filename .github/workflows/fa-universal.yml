@@ -269,12 +269,12 @@ concurrency:
       || github.event.client_payload.target_repo
       || github.repository
     }}-${{
-      inputs.session_key
-      || github.event.client_payload.session_key
-      || inputs.issue_number
+      inputs.issue_number
       || github.event.client_payload.issue_number
       || github.event.issue.number
       || github.event.pull_request.number
+      || inputs.session_key
+      || github.event.client_payload.session_key
       || 'default'
     }}
   cancel-in-progress: false
@@ -283,7 +283,7 @@ permissions:
   contents: write
   issues: write
   pull-requests: write
-  actions: read
+  actions: write
 
 jobs:
   agent:
@@ -291,8 +291,18 @@ jobs:
     runs-on: ${{ inputs.runner || 'ubuntu-slim' }}
     timeout-minutes: 60
     steps:
+      - name: Restore cached project dependencies
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/fa-deps-cache
+          key: fa-deps-v1-${{ inputs.target_repo || github.event.client_payload.target_repo || github.repository }}-latest
+          restore-keys: |
+            fa-deps-v1-${{ inputs.target_repo || github.event.client_payload.target_repo || github.repository }}-
+
       - name: Run Universal FA Agent
         env:
+          FA_DEPS_CACHE_DIR: ${{ runner.temp }}/fa-deps-cache
           # Workflow kit reference (supports immutable SHA/branch from github.workflow_ref)
           AWF_WORKFLOW_REF: ${{ github.workflow_ref }}
           # Inputs (supports workflow_dispatch, workflow_call, repository_dispatch, and direct issue_comment events)
@@ -379,4 +389,11 @@ jobs:
           wait "${P1}"
           wait "${P2}" || true
           chmod +x "${KIT_DIR}/scripts/fa-universal-runner.sh"
-          exec bash -e "${KIT_DIR}/scripts/fa-universal-runner.sh"
+          bash -e "${KIT_DIR}/scripts/fa-universal-runner.sh"
+
+      - name: Save project dependencies cache
+        if: always() && env.FA_HAS_DEPS_CACHE == 'true' && steps.deps-cache.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/fa-deps-cache
+          key: fa-deps-v1-${{ inputs.target_repo || github.event.client_payload.target_repo || github.repository }}-${{ env.FA_DEPS_CONFIG_HASH }}

@@ -369,21 +369,33 @@ checkout_project_dependencies() {
   fi
   local dest_root="${FA_DEPENDENCIES_DEST:-./dependencies}"
   local abs_dest_root="${WORKSPACE}/${dest_root#./}"
+  local cache_root="${FA_DEPS_CACHE_DIR:-}"
   local git_user git_email
   git_user="$(jq -r '.git.userName // "fa[bot]"' "${config_file}")"
   git_email="$(jq -r '.git.userEmail // "fa[bot]@users.noreply.github.com"' "${config_file}")"
   mkdir -p "${abs_dest_root}"
+  if [ -n "${cache_root}" ] && [ -d "${cache_root}" ]; then
+    for cached_repo in "${cache_root}"/*; do
+      [ -d "${cached_repo}/.git" ] || continue
+      local cname
+      cname="$(basename "${cached_repo}")"
+      if [ ! -d "${abs_dest_root}/${cname}/.git" ]; then
+        cp -a "${cached_repo}" "${abs_dest_root}/${cname}" 2>/dev/null || true
+      fi
+    done
+  fi
   local tmp_repos
   tmp_repos="$(mktemp)"
   jq -c '(.repositories // .) | (if type == "array" then . else to_entries[].value end) | .[]?' "${config_file}" > "${tmp_repos}" 2>/dev/null || true
   local pids=()
   while IFS= read -r entry; do
     [ -n "${entry}" ] || continue
-    local repo branch env_var name dest clone_url
+    local repo branch env_var name dest clone_url sparse_excludes
     repo="$(printf '%s' "${entry}" | jq -r '.repo // empty')"
     [ -n "${repo}" ] || continue
     branch="$(printf '%s' "${entry}" | jq -r '.branch // "main"')"
     env_var="$(printf '%s' "${entry}" | jq -r '.envVar // empty')"
+    sparse_excludes="$(printf '%s' "${entry}" | jq -r '(.sparseExclude // []) | join("\n")' 2>/dev/null || true)"
     name="${repo##*/}"
     dest="${abs_dest_root}/${name}"
     if [ -n "${env_var}" ]; then
@@ -396,16 +408,30 @@ checkout_project_dependencies() {
     (
       if [ -d "${dest}/.git" ]; then
         git -C "${dest}" remote set-url origin "${clone_url}"
-        git -C "${dest}" fetch --quiet --depth 1 --filter=blob:none --no-tags origin "${branch}" 2>/dev/null \
-          || git -C "${dest}" fetch --quiet --depth 1 --no-tags origin "${branch}"
-        git -C "${dest}" checkout -q "${branch}" 2>/dev/null || true
-        git -C "${dest}" pull --quiet origin "${branch}" --ff-only 2>/dev/null || true
+        git -C "${dest}" fetch --quiet --depth 1 --no-tags origin "${branch}" 2>/dev/null || true
+        if [ -n "${sparse_excludes}" ]; then
+          local sp_args=("/*")
+          while IFS= read -r ex; do
+            [ -n "${ex}" ] && sp_args+=("!${ex#/}")
+          done <<< "${sparse_excludes}"
+          git -C "${dest}" sparse-checkout set --no-cone "${sp_args[@]}" 2>/dev/null || true
+        fi
+        git -C "${dest}" checkout -q -B "${branch}" "origin/${branch}" 2>/dev/null \
+          || git -C "${dest}" pull --quiet origin "${branch}" --ff-only 2>/dev/null || true
+      elif [ -n "${sparse_excludes}" ]; then
+        git clone --quiet --depth 1 --single-branch --no-tags --filter=blob:none --no-checkout --branch "${branch}" "${clone_url}" "${dest}"
+        local sp_args=("/*")
+        while IFS= read -r ex; do
+          [ -n "${ex}" ] && sp_args+=("!${ex#/}")
+        done <<< "${sparse_excludes}"
+        git -C "${dest}" sparse-checkout set --no-cone "${sp_args[@]}"
+        git -C "${dest}" checkout -q
       else
-        git clone --quiet --depth 1 --single-branch --no-tags --filter=blob:none --branch "${branch}" "${clone_url}" "${dest}" 2>/dev/null \
-          || git clone --quiet --depth 1 --single-branch --no-tags --branch "${branch}" "${clone_url}" "${dest}"
+        git clone --quiet --depth 1 --single-branch --no-tags --branch "${branch}" "${clone_url}" "${dest}"
       fi
       git -C "${dest}" config user.name "${git_user}"
       git -C "${dest}" config user.email "${git_email}"
+      # Scrub token from cached copy later; keep auth via credential helper or remote during run
       echo "  ✅ [deps] ${repo} @ ${branch} → ${dest}"
     ) &
     pids+=($!)
@@ -414,6 +440,22 @@ checkout_project_dependencies() {
   for pid in "${pids[@]+"${pids[@]}"}"; do
     wait "${pid}" || true
   done
+  if [ -n "${cache_root}" ] && [ -n "${GITHUB_ENV:-}" ]; then
+    rm -rf "${cache_root}"
+    mkdir -p "${cache_root}"
+    for repo_dir in "${abs_dest_root}"/*; do
+      [ -d "${repo_dir}/.git" ] || continue
+      local rname clean_url
+      rname="$(basename "${repo_dir}")"
+      cp -a "${repo_dir}" "${cache_root}/${rname}" 2>/dev/null || true
+      clean_url="$(git -C "${cache_root}/${rname}" remote get-url origin 2>/dev/null | sed -E 's#https://[^@]+@#https://#' || true)"
+      [ -n "${clean_url}" ] && git -C "${cache_root}/${rname}" remote set-url origin "${clean_url}" 2>/dev/null || true
+    done
+    local cfg_hash
+    cfg_hash="$(sha256sum "${config_file}" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "${config_file}" 2>/dev/null | cut -d' ' -f1 || echo "v1")"
+    echo "FA_HAS_DEPS_CACHE=true" >> "${GITHUB_ENV}"
+    echo "FA_DEPS_CONFIG_HASH=${cfg_hash}" >> "${GITHUB_ENV}"
+  fi
 }
 if [ -f "${WORKSPACE}/.dmtools/repositories.json" ]; then
   checkout_project_dependencies
@@ -450,8 +492,10 @@ if [ "${NEED_CLONE}" != "true" ]; then
   fi
 fi
 LAST_COMMENT_ID="0"
+ISSUE_BODY_PROCESSED="false"
 if [ -f "${STATE_FILE}" ]; then
   LAST_COMMENT_ID="$(jq -r '.lastProcessedCommentId // "0"' "${STATE_FILE}" 2>/dev/null || echo "0")"
+  ISSUE_BODY_PROCESSED="$(jq -r '.issueBodyProcessed // "false"' "${STATE_FILE}" 2>/dev/null || echo "false")"
 fi
 
 # ── 8. Catch-Up Inbox & Single-Queue Processing Loop ──────────────────────────
@@ -514,6 +558,9 @@ build_turn_prompt() {
     fi
 
     if [ -z "${comments_jsonl}" ] && [ -n "${COMMENT_ID}" ] && [ "${COMMENT_ID}" -le "${LAST_COMMENT_ID}" ] 2>/dev/null; then
+      return 1
+    fi
+    if [ -z "${comments_jsonl}" ] && [ -z "${COMMENT_ID}" ] && [ "${ISSUE_BODY_PROCESSED}" = "true" ]; then
       return 1
     fi
 
@@ -588,21 +635,12 @@ run_fa_turn() {
     export FA_PROVIDERS_QUEUE="${ENV_VAR_DEV_QUEUE:-${ENV_VAR_REVIEW_QUEUE}}"
   fi
 
-  # If FA_PROVIDERS_QUEUE is provided without FA_PROVIDER_TYPE/FA_PROVIDER_CONFIG,
-  # derive the primary provider type & config from the first queue entry.
-  if [ -n "${FA_PROVIDERS_QUEUE:-}" ] && { [ -z "${FA_PROVIDER_TYPE:-}" ] || [ -z "${FA_PROVIDER_CONFIG:-}" ]; }; then
-    local first_type first_cfg
-    first_type="$(printf '%s' "${FA_PROVIDERS_QUEUE}" | jq -r '.[0].provider_type // empty' 2>/dev/null || true)"
-    first_cfg="$(printf '%s' "${FA_PROVIDERS_QUEUE}" | jq -c '.[0].provider_config // empty' 2>/dev/null || true)"
-    if [ -n "${first_type}" ] && [ -n "${first_cfg}" ] && [ "${first_cfg}" != "null" ]; then
-      export FA_PROVIDER_TYPE="${FA_PROVIDER_TYPE:-${first_type}}"
-      export FA_PROVIDER_CONFIG="${FA_PROVIDER_CONFIG:-$(printf '%s' "${first_cfg}" | jq -c 'if .apiKeyEnvVar == null and .apiKeyEnv != null then . + {apiKeyEnvVar: .apiKeyEnv} else . end')}"
-    fi
-  fi
-
-  # If FA_PROVIDER_TYPE + FA_PROVIDER_CONFIG are not already preconfigured,
-  # auto-configure FA_PROVIDER_* from INPUT_PROVIDER_NAME or available API keys.
-  if [ -z "${FA_PROVIDER_TYPE:-}" ] || [ -z "${FA_PROVIDER_CONFIG:-}" ]; then
+  # When FA_PROVIDERS_QUEUE is set, fa resolves the primary model and failover
+  # chain directly from FA_PROVIDERS_QUEUE (providers_queue.dart uses apiKeyEnv,
+  # whereas FA_PROVIDER_CONFIG strictly forbids apiKeyEnv and uses apiKeyEnvVar).
+  # Only auto-configure FA_PROVIDER_TYPE + FA_PROVIDER_CONFIG when neither
+  # FA_PROVIDERS_QUEUE nor FA_PROVIDER_TYPE/FA_PROVIDER_CONFIG is set.
+  if [ -z "${FA_PROVIDERS_QUEUE:-}" ] && { [ -z "${FA_PROVIDER_TYPE:-}" ] || [ -z "${FA_PROVIDER_CONFIG:-}" ]; }; then
     if [ -z "${prov}" ]; then
       if [ -n "${ZAI_API_KEY:-}" ]; then
         prov="zai"
@@ -810,7 +848,8 @@ while [ "${TURN}" -lt "${MAX_TURNS}" ]; do
   rm -f "${PROMPT_FILE}" "${REPLY_FILE}"
 
   LAST_COMMENT_ID="${NEXT_COMMENT_ID}"
-  printf '{"lastProcessedCommentId":%s,"updatedAt":"%s","sessionKey":"%s"}\n' \
+  ISSUE_BODY_PROCESSED="true"
+  printf '{"lastProcessedCommentId":%s,"issueBodyProcessed":true,"updatedAt":"%s","sessionKey":"%s"}\n' \
     "${LAST_COMMENT_ID:-0}" "$(date -u +%FT%TZ)" "${SESSION_KEY}" > "${STATE_FILE}"
 
   # If not a GitHub issue thread, one turn is enough
