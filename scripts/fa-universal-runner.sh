@@ -59,6 +59,7 @@ mint_github_app_token() {
   local app_id="${FA_GITHUB_APP_ID:-${APP_ID:-}}"
   local raw_key="${FA_GITHUB_APP_PRIVATE_KEY:-${APP_PRIVATE_KEY:-}}"
   local repo="${1:-}"
+  local extra_repos_json="${2:-}"
   if [ -z "${app_id}" ] || [ -z "${raw_key}" ] || [ -z "${repo}" ]; then
     return 1
   fi
@@ -97,12 +98,34 @@ mint_github_app_token() {
     return 1
   fi
 
+  # Scope the installation token strictly to the target repository (+ any declared
+  # repositories.json child repos under the same owner) so private repos outside
+  # the workspace are never exposed to `gh` or subprocesses!
+  local owner target_name body_payload=""
+  owner="${repo%%/*}"
+  target_name="${repo#*/}"
+  if [ -n "${extra_repos_json}" ]; then
+    body_payload="$(jq -nc --arg t "${target_name}" --argjson ex "${extra_repos_json}" '{repositories: ([$t] + $ex | unique)}')"
+  else
+    body_payload="$(jq -nc --arg t "${target_name}" '{repositories: [$t]}')"
+  fi
+
   local token
   token="$(curl -fsSL -X POST \
     -H "Accept: application/vnd.github+json" \
     -H "Authorization: Bearer ${jwt}" \
+    -d "${body_payload}" \
     "https://api.github.com/app/installations/${inst_id}/access_tokens" 2>/dev/null \
     | jq -r '.token // empty' || true)"
+  # Fallback to unscoped token only if one of the listed child repos isn't in the installation
+  if [ -z "${token}" ] && [ -n "${extra_repos_json}" ]; then
+    token="$(curl -fsSL -X POST \
+      -H "Accept: application/vnd.github+json" \
+      -H "Authorization: Bearer ${jwt}" \
+      -d "$(jq -nc --arg t "${target_name}" '{repositories: [$t]}')" \
+      "https://api.github.com/app/installations/${inst_id}/access_tokens" 2>/dev/null \
+      | jq -r '.token // empty' || true)"
+  fi
   if [ -z "${token}" ]; then
     return 1
   fi
@@ -366,6 +389,24 @@ checkout_project_dependencies() {
   local config_file="${WORKSPACE}/.dmtools/repositories.json"
   if [ ! -f "${config_file}" ] || ! command -v jq >/dev/null 2>&1; then
     return 0
+  fi
+  # Re-mint a strictly repo-scoped GitHub App token covering target_repo + declared child repos
+  if [ "${PROVIDER}" = "github" ] && [ -n "${TARGET_REPO}" ] && [ -n "${APP_TOKEN:-}" ]; then
+    local target_owner extra_repos_json expanded_app_token
+    target_owner="${TARGET_REPO%%/*}"
+    extra_repos_json="$(jq -c --arg o "${target_owner}/" '[(.repositories // .) | (if type == "array" then . else to_entries[].value end) | .[]?.repo // empty | select(startswith($o)) | split("/") | last] | unique' "${config_file}" 2>/dev/null || echo "[]")"
+    if [ "${extra_repos_json}" != "[]" ]; then
+      expanded_app_token="$(mint_github_app_token "${TARGET_REPO}" "${extra_repos_json}" || true)"
+      if [ -n "${expanded_app_token}" ]; then
+        echo "::add-mask::${expanded_app_token}"
+        EFFECTIVE_GH_TOKEN="${expanded_app_token}"
+        export GH_TOKEN="${EFFECTIVE_GH_TOKEN}"
+        export GITHUB_TOKEN="${EFFECTIVE_GH_TOKEN}"
+        export SOURCE_GITHUB_TOKEN="${EFFECTIVE_GH_TOKEN}"
+        git -C "${WORKSPACE}" config --local --replace-all credential.https://github.com.helper '' 2>/dev/null || true
+        git -C "${WORKSPACE}" config --local --add credential.https://github.com.helper '!f() { [ "$1" = "get" ] || return 0; echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f'
+      fi
+    fi
   fi
   local dest_root="${FA_DEPENDENCIES_DEST:-./dependencies}"
   local abs_dest_root="${WORKSPACE}/${dest_root#./}"
