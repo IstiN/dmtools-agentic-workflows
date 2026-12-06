@@ -18,17 +18,26 @@
     # review leg died "no assets to download"). Walk back to the
     # newest release that actually ships the CLI bundle.
     if [ "${FA_VERSION}" = "latest" ] || [ -z "${FA_VERSION}" ]; then
+      resolved_tag=""
       for t in $(gh release list \
-          --repo IstiN/flutter_agent_harness --limit 10 \
-          --json tagName --jq '.[].tagName'); do
+          --repo IstiN/flutter_agent_harness --exclude-drafts --limit 50 \
+          --json tagName --jq '.[] | select(.tagName | startswith("v")) | .tagName'); do
         if gh release view "$t" --repo IstiN/flutter_agent_harness \
             --json assets --jq '.assets[].name' 2>/dev/null \
             | grep -q "^fa-linux-${FA_ARCH}\.tar\.gz$"; then
-          FA_VERSION="$t"
-          echo "fa install: latest asset-less, falling back to ${FA_VERSION}"
+          resolved_tag="$t"
+          echo "fa install: latest asset-less, falling back to ${resolved_tag}"
           break
         fi
       done
+      if [ -z "${resolved_tag}" ]; then
+        echo "fa install: no published release with fa-linux-${FA_ARCH}.tar.gz found in scan — falling back to fa1.dev installer" >&2
+        FA_INSTALL_DIR="${HOME}/.local/bin" bash -c 'curl -fsSL "https://fa1.dev/install.sh?v=2" | sh'
+        rm -rf "${tmp}"
+        bash "${FACTORY_ROOT}/setup/install.sh" "fa:latest"
+        exit 0
+      fi
+      FA_VERSION="${resolved_tag}"
     fi
     gh release download "${FA_VERSION}" \
       --repo IstiN/flutter_agent_harness \

@@ -163,8 +163,13 @@ install_fa_fast() {
     url="https://github.com/IstiN/flutter_agent_harness/releases/download/${ver}/${asset}"
   fi
   if ! curl -fsSL "${url}" -o "${tmp}/${asset}" 2>/dev/null; then
-    local tag
-    tag="$(gh release list --repo IstiN/flutter_agent_harness --limit 10 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+    local tag=""
+    for t in $(gh release list --repo IstiN/flutter_agent_harness --exclude-drafts --limit 50 --json tagName --jq '.[] | select(.tagName | startswith("v")) | .tagName' 2>/dev/null || true); do
+      if gh release view "$t" --repo IstiN/flutter_agent_harness --json assets --jq '.assets[].name' 2>/dev/null | grep -q "^${asset}$"; then
+        tag="$t"
+        break
+      fi
+    done
     if [ -n "${tag}" ]; then
       gh release download "${tag}" --repo IstiN/flutter_agent_harness --pattern "${asset}" --dir "${tmp}" --clobber
     else
