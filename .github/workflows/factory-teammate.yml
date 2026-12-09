@@ -173,6 +173,27 @@ on:
       ENV_KEY_6:
         description: 'Generic provider API key slot 6 - see ENV_KEY_1.'
         required: false
+      JIRA_KEY:
+        description: 'Well-known tool key: Jira (dmtools-integrated set, gh-102) - lands in the leg-job env as JIRA_KEY.'
+        required: false
+      CONFLUENCE_KEY:
+        description: 'Well-known tool key: Confluence - see JIRA_KEY.'
+        required: false
+      FIGMA_KEY:
+        description: 'Well-known tool key: Figma - see JIRA_KEY.'
+        required: false
+      TESTRAIL_KEY:
+        description: 'Well-known tool key: TestRail - see JIRA_KEY.'
+        required: false
+      XRAY_KEY:
+        description: 'Well-known tool key: Xray - see JIRA_KEY.'
+        required: false
+      SHAREPOINT_KEY:
+        description: 'Well-known tool key: SharePoint - see JIRA_KEY.'
+        required: false
+      TEAMS_KEY:
+        description: 'Well-known tool key: Microsoft Teams - see JIRA_KEY.'
+        required: false
       CUSTOM_PROVIDER_KEY1:
         description: 'Generic provider-key slot 1 — value lands in the agent job env under CUSTOM_PROVIDER_KEY1_NAME. The factory never knows key names; the caller stub documents which repo secret maps here.'
         required: false
@@ -707,6 +728,17 @@ jobs:
           ENV_KEY_4: ${{ secrets.ENV_KEY_4 }}
           ENV_KEY_5: ${{ secrets.ENV_KEY_5 }}
           ENV_KEY_6: ${{ secrets.ENV_KEY_6 }}
+          # gh-102 well-known tool keys: literal pass-through — absent secrets
+          # resolve to empty env vars; a future tool integration reads the env
+          # (no workflow edit needed when the secret is added). Existing
+          # JIRA_LOGIN_PASS_TOKEN / ADO_PAT_TOKEN pass-throughs stay as-is.
+          JIRA_KEY: ${{ secrets.JIRA_KEY }}
+          CONFLUENCE_KEY: ${{ secrets.CONFLUENCE_KEY }}
+          FIGMA_KEY: ${{ secrets.FIGMA_KEY }}
+          TESTRAIL_KEY: ${{ secrets.TESTRAIL_KEY }}
+          XRAY_KEY: ${{ secrets.XRAY_KEY }}
+          SHAREPOINT_KEY: ${{ secrets.SHAREPOINT_KEY }}
+          TEAMS_KEY: ${{ secrets.TEAMS_KEY }}
           KIMI_REVIEW_KEY: ${{ secrets.KIMI_REVIEW_KEY }}
           ENV_VAR_DEV_QUEUE: ${{ secrets.ENV_VAR_DEV_QUEUE || vars.ENV_VAR_DEV_QUEUE }}
           ENV_VAR_REVIEW_QUEUE: ${{ secrets.ENV_VAR_REVIEW_QUEUE || vars.ENV_VAR_REVIEW_QUEUE }}
