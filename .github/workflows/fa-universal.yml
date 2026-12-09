@@ -126,14 +126,17 @@ on:
         type: string
         default: "ubuntu-slim"
       CUSTOM_PROVIDER_KEY1_NAME:
+        description: "DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window."
         required: false
         type: string
         default: ""
       CUSTOM_PROVIDER_KEY2_NAME:
+        description: "DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window."
         required: false
         type: string
         default: ""
       CUSTOM_PROVIDER_KEY3_NAME:
+        description: "DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window."
         required: false
         type: string
         default: ""
@@ -151,13 +154,13 @@ on:
         description: "Bitbucket token"
         required: false
       CUSTOM_PROVIDER_KEY1:
-        description: "Generic provider-key slot 1"
+        description: "Generic provider-key slot 1 (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)"
         required: false
       CUSTOM_PROVIDER_KEY2:
-        description: "Generic provider-key slot 2"
+        description: "Generic provider-key slot 2 (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)"
         required: false
       CUSTOM_PROVIDER_KEY3:
-        description: "Generic provider-key slot 3"
+        description: "Generic provider-key slot 3 (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)"
         required: false
       FA_PROVIDER_TYPE:
         description: "Optional secret override for fa_provider_type"
@@ -239,6 +242,45 @@ on:
         required: false
       ZAI_CODE_KEY:
         description: "Fallback z.ai API key"
+        required: false
+      ENV_KEY_1:
+        description: "Generic provider API key slot 1 - lands in the job env as ENV_KEY_1 for the fa provider resolver (gh-102)"
+        required: false
+      ENV_KEY_2:
+        description: "Generic provider API key slot 2 - see ENV_KEY_1."
+        required: false
+      ENV_KEY_3:
+        description: "Generic provider API key slot 3 - see ENV_KEY_1."
+        required: false
+      ENV_KEY_4:
+        description: "Generic provider API key slot 4 - see ENV_KEY_1."
+        required: false
+      ENV_KEY_5:
+        description: "Generic provider API key slot 5 - see ENV_KEY_1."
+        required: false
+      ENV_KEY_6:
+        description: "Generic provider API key slot 6 - see ENV_KEY_1."
+        required: false
+      JIRA_KEY:
+        description: "Well-known tool key: Jira (dmtools-integrated set, gh-102) - lands in the job env as JIRA_KEY."
+        required: false
+      CONFLUENCE_KEY:
+        description: "Well-known tool key: Confluence - see JIRA_KEY."
+        required: false
+      FIGMA_KEY:
+        description: "Well-known tool key: Figma - see JIRA_KEY."
+        required: false
+      TESTRAIL_KEY:
+        description: "Well-known tool key: TestRail - see JIRA_KEY."
+        required: false
+      XRAY_KEY:
+        description: "Well-known tool key: Xray - see JIRA_KEY."
+        required: false
+      SHAREPOINT_KEY:
+        description: "Well-known tool key: SharePoint - see JIRA_KEY."
+        required: false
+      TEAMS_KEY:
+        description: "Well-known tool key: Microsoft Teams - see JIRA_KEY."
         required: false
       DIAL_API_KEY:
         description: "DIAL API key"
@@ -342,6 +384,7 @@ jobs:
           ENV_VAR_DEV_QUEUE: ${{ secrets.ENV_VAR_DEV_QUEUE || vars.ENV_VAR_DEV_QUEUE }}
           ENV_VAR_REVIEW_QUEUE: ${{ secrets.ENV_VAR_REVIEW_QUEUE || vars.ENV_VAR_REVIEW_QUEUE }}
           FA_PROVIDER_API_KEY: ${{ secrets.FA_PROVIDER_API_KEY }}
+          # DEPRECATED: CUSTOM_PROVIDER_KEY1..3(+_NAME) superseded by ENV_KEY_1..6 generic slots + queue apiKeyEnv mapping; kept for backward compat — removal pending deprecation window.
           CUSTOM_PROVIDER_KEY1: ${{ secrets.CUSTOM_PROVIDER_KEY1 }}
           CUSTOM_PROVIDER_KEY1_NAME: ${{ inputs.CUSTOM_PROVIDER_KEY1_NAME || vars.CUSTOM_PROVIDER_KEY1_NAME }}
           CUSTOM_PROVIDER_KEY2: ${{ secrets.CUSTOM_PROVIDER_KEY2 }}
@@ -359,6 +402,27 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY || secrets.ZAI_CODE_KEY }}
           ZAI_CODE_KEY: ${{ secrets.ZAI_CODE_KEY || secrets.ZAI_API_KEY }}
+          # gh-102 generic provider key slots: literal pass-through — absent
+          # secrets resolve to empty strings, which the fa provider resolver
+          # treats as "no key" (they become active the moment the secret
+          # exists — no workflow edit needed afterwards).
+          ENV_KEY_1: ${{ secrets.ENV_KEY_1 }}
+          ENV_KEY_2: ${{ secrets.ENV_KEY_2 }}
+          ENV_KEY_3: ${{ secrets.ENV_KEY_3 }}
+          ENV_KEY_4: ${{ secrets.ENV_KEY_4 }}
+          ENV_KEY_5: ${{ secrets.ENV_KEY_5 }}
+          ENV_KEY_6: ${{ secrets.ENV_KEY_6 }}
+          # gh-102 well-known tool keys: literal pass-through — absent secrets
+          # resolve to empty env vars; a future tool integration reads the env
+          # (no workflow edit needed when the secret is added). Existing
+          # JIRA_LOGIN_PASS_TOKEN / GITLAB_TOKEN / BITBUCKET_TOKEN lines stay as-is.
+          JIRA_KEY: ${{ secrets.JIRA_KEY }}
+          CONFLUENCE_KEY: ${{ secrets.CONFLUENCE_KEY }}
+          FIGMA_KEY: ${{ secrets.FIGMA_KEY }}
+          TESTRAIL_KEY: ${{ secrets.TESTRAIL_KEY }}
+          XRAY_KEY: ${{ secrets.XRAY_KEY }}
+          SHAREPOINT_KEY: ${{ secrets.SHAREPOINT_KEY }}
+          TEAMS_KEY: ${{ secrets.TEAMS_KEY }}
           DIAL_API_KEY: ${{ secrets.DIAL_API_KEY }}
           JIRA_BASE_PATH: ${{ secrets.JIRA_BASE_PATH || vars.JIRA_BASE_PATH }}
           JIRA_LOGIN_PASS_TOKEN: ${{ secrets.JIRA_LOGIN_PASS_TOKEN }}
