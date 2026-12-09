@@ -118,15 +118,15 @@ on:
         type: string
 
       CUSTOM_PROVIDER_KEY1_NAME:
-        description: 'Env var name for slot 1 (plain input, not secret).'
+        description: 'Env var name for slot 1 (plain input, not secret). (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)'
         required: false
         type: string
       CUSTOM_PROVIDER_KEY2_NAME:
-        description: 'Env var name for slot 2 (plain input, not secret).'
+        description: 'Env var name for slot 2 (plain input, not secret). (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)'
         required: false
         type: string
       CUSTOM_PROVIDER_KEY3_NAME:
-        description: 'Env var name for slot 3 (plain input, not secret).'
+        description: 'Env var name for slot 3 (plain input, not secret). (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)'
         required: false
         type: string
 
@@ -195,13 +195,13 @@ on:
         description: 'Well-known tool key: Microsoft Teams - see JIRA_KEY.'
         required: false
       CUSTOM_PROVIDER_KEY1:
-        description: 'Generic provider-key slot 1 — value lands in the agent job env under CUSTOM_PROVIDER_KEY1_NAME. The factory never knows key names; the caller stub documents which repo secret maps here.'
+        description: 'Generic provider-key slot 1 — value lands in the agent job env under CUSTOM_PROVIDER_KEY1_NAME. The factory never knows key names; the caller stub documents which repo secret maps here. (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)'
         required: false
       CUSTOM_PROVIDER_KEY2:
-        description: 'Generic provider-key slot 2 — see CUSTOM_PROVIDER_KEY1.'
+        description: 'Generic provider-key slot 2 — see CUSTOM_PROVIDER_KEY1. (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)'
         required: false
       CUSTOM_PROVIDER_KEY3:
-        description: 'Generic provider-key slot 3 — see CUSTOM_PROVIDER_KEY1.'
+        description: 'Generic provider-key slot 3 — see CUSTOM_PROVIDER_KEY1. (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)'
         required: false
       APP_ID:
         description: 'Optional GitHub App id (awf#52). With APP_PRIVATE_KEY set, every GitHub API call and git push in the leg rides a per-job App installation token (10x the PAT rate budget — the ai-teammate PAT exhausted its 5000 req/h and killed SM ticks, dmtools-agents run 39034080472) instead of SOURCE_GITHUB_TOKEN. Absent => PAT, byte-identical to the pre-App behavior.'
@@ -676,6 +676,7 @@ jobs:
         # the secrets context → runner-masked natively in every log; empty
         # slots are skipped, half-configured slots warn.
         env:
+          # DEPRECATED: CUSTOM_PROVIDER_KEY1..3(+_NAME) superseded by ENV_KEY_1..6 generic slots + queue apiKeyEnv mapping; kept for backward compat — removal pending deprecation window.
           CUSTOM_PROVIDER_KEY1: ${{ secrets.CUSTOM_PROVIDER_KEY1 }}
           CUSTOM_PROVIDER_KEY1_NAME: ${{ inputs.CUSTOM_PROVIDER_KEY1_NAME }}
           CUSTOM_PROVIDER_KEY2: ${{ secrets.CUSTOM_PROVIDER_KEY2 }}

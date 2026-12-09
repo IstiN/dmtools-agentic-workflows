@@ -126,14 +126,17 @@ on:
         type: string
         default: "ubuntu-slim"
       CUSTOM_PROVIDER_KEY1_NAME:
+        description: "DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window."
         required: false
         type: string
         default: ""
       CUSTOM_PROVIDER_KEY2_NAME:
+        description: "DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window."
         required: false
         type: string
         default: ""
       CUSTOM_PROVIDER_KEY3_NAME:
+        description: "DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window."
         required: false
         type: string
         default: ""
@@ -151,13 +154,13 @@ on:
         description: "Bitbucket token"
         required: false
       CUSTOM_PROVIDER_KEY1:
-        description: "Generic provider-key slot 1"
+        description: "Generic provider-key slot 1 (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)"
         required: false
       CUSTOM_PROVIDER_KEY2:
-        description: "Generic provider-key slot 2"
+        description: "Generic provider-key slot 2 (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)"
         required: false
       CUSTOM_PROVIDER_KEY3:
-        description: "Generic provider-key slot 3"
+        description: "Generic provider-key slot 3 (DEPRECATED — superseded by ENV_KEY_1..6 generic provider key slots; removal pending deprecation window)"
         required: false
       FA_PROVIDER_TYPE:
         description: "Optional secret override for fa_provider_type"
@@ -381,6 +384,7 @@ jobs:
           ENV_VAR_DEV_QUEUE: ${{ secrets.ENV_VAR_DEV_QUEUE || vars.ENV_VAR_DEV_QUEUE }}
           ENV_VAR_REVIEW_QUEUE: ${{ secrets.ENV_VAR_REVIEW_QUEUE || vars.ENV_VAR_REVIEW_QUEUE }}
           FA_PROVIDER_API_KEY: ${{ secrets.FA_PROVIDER_API_KEY }}
+          # DEPRECATED: CUSTOM_PROVIDER_KEY1..3(+_NAME) superseded by ENV_KEY_1..6 generic slots + queue apiKeyEnv mapping; kept for backward compat — removal pending deprecation window.
           CUSTOM_PROVIDER_KEY1: ${{ secrets.CUSTOM_PROVIDER_KEY1 }}
           CUSTOM_PROVIDER_KEY1_NAME: ${{ inputs.CUSTOM_PROVIDER_KEY1_NAME || vars.CUSTOM_PROVIDER_KEY1_NAME }}
           CUSTOM_PROVIDER_KEY2: ${{ secrets.CUSTOM_PROVIDER_KEY2 }}
