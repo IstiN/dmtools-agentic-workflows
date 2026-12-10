@@ -282,6 +282,61 @@ refs (`token_burn_defender@latest` / `token_burn_analyst@latest`) from the
 dmtools-agents release selected by `vars.AGENTS_VERSION` — the factory
 freeze contract applies unchanged.
 
+## CI Heal (optional, disabled by default)
+
+`.github/workflows/factory-ci-heal.yml` is the second **dormant canonical
+lane** (same pattern as the token-burn defender): the self-heal kicker from
+the dmtools-agents repo, ported to the kit as a file a repo copies and then
+opts into through config. When enabled it probes the repo's monitored
+workflows on the monitored branch; **sickness = the latest `FAIL_STREAK`
+(2) runs all failed consecutively on the current head** (a green run resets
+the streak; stale reds under a moved head never fire). Sick workflows are
+deduplicated against open issues labeled `wf:<name>`, filtered through the
+closure-anchor gate (reds older than the fix that closed the last incident
+are history, not news), and handed to the `ci_analyst` agent pack — which
+files **one** issue labeled `ci-heal` + `wf:<name>` + `agent:dev` per
+uncovered incident. The machine loop then fixes it like any other issue and
+machine-merge closes it on the fix PR. The probe job is read-only;
+`issues: write` is scoped to the analyst job alone.
+
+**Enable a repo** (no workflow edits; on/off is config):
+
+1. `.dmtools/config.js`: add the opt-in block —
+   `ciHeal: { enabled: true, dryRun: true }`. Optional knobs:
+   `monitored` (array allow-list of workflow filenames; default = every
+   repo workflow minus the system-lane exclude set the workflow ships),
+   `exclude` (override the exclude set), `branch` (default `main`).
+   **`dryRun` defaults to `true` in the workflow** — real issue filing
+   happens only where a repo sets `dryRun: false` explicitly (this differs
+   from the dmtools-agents source lane, which is enforcing; the kit ships
+   safe). With `dryRun: false`, a `machineAuthor` in the repo config is
+   required — the analyst refuses to run enforcement without a machine
+   identity to attribute issues to.
+2. Secrets: `SOURCE_GITHUB_TOKEN` (PAT with repo scope) and the analyst
+   model key (`ZAI_API_KEY` / `ZAI_CODE_KEY`).
+3. ONLY THEN, for continuous watching, add a `schedule` trigger of your
+   own to the copied file (the proven polygon lane ticks every 30
+   minutes; a healthy repo costs nothing — the probe is read-only `gh`
+   queries). The shipped file is `workflow_dispatch`-only and never
+   self-fires.
+
+**Structural guarantees** (the file is inert on every repo that does not
+opt in): the trigger is `workflow_dispatch` ONLY — no schedule anywhere;
+the config gate (`ciHeal.enabled` exactly `true`, brace-counted off the
+repo's own `.dmtools/config.js`) is the first meaningful step after
+checkout and exits 0 green on a non-opted repo (nothing installs, nothing
+runs); the analyst job additionally needs the probe to have found sick
+workflows, its own config gate, and an uncovered incident after dedup +
+anchors — a healthy or already-covered repo burns no analyst token. The
+analyst pack resolves as a registry ref (`ci_analyst@latest`) from the
+dmtools-agents release selected by `vars.AGENTS_VERSION` — same freeze
+contract as the token-burn packs; no zips, no versions in the workflow.
+Publish prerequisite verified: `ci_analyst` ships as a release asset in
+the agents' `agent-pack-release` flow (`dmtools compile` → release zips),
+so a current `agents-rel-*` release carries it; if a repo pins
+`AGENTS_VERSION` to an older release, that release must also carry the
+`ci_analyst` pack asset or the lane fails loudly at run time.
+
 ## The SM kicker: why every machine repo needs it
 
 **The problem it solves.** `machine-sm.yml` drives the whole loop from a
