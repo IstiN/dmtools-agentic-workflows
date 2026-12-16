@@ -8,6 +8,8 @@
   if [ -d "${GITHUB_WORKSPACE}/factory-agents" ]; then
     echo "→ compat: factory-agents/ tree is mounted — it wins (FACTORY_ROOT=tree)"
     echo "FACTORY_ROOT=${GITHUB_WORKSPACE}/factory-agents" >> "$GITHUB_ENV"
+    # Backs the 12 ${RUNNER_TEMP}/factory-setup/ literals in factory-teammate.yml (L492–1062) — tree mode must expose the tree where zip mode unpacked.
+    ln -sfn "${GITHUB_WORKSPACE}/factory-agents" "${RUNNER_TEMP}/factory-setup"
     exit 0
   fi
   # awf#25 pin parity: a pinned fleet must never float to newest
