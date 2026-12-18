@@ -21,7 +21,7 @@
     ln -sfn "${GITHUB_WORKSPACE}/factory-agents" "${RUNNER_TEMP}/factory-setup"
     exit 0
   fi
-  # Sealed mode: a caller-supplied LOCAL factory-setup zip is unpacked
+  # Local mode: a caller-supplied LOCAL factory-setup zip is unpacked
   # instead of downloading from IstiN/dmtools-agents — the "secure
   # deployment" shape (artifact + .sha256 sidecar committed in the consumer
   # repo; update = replace BOTH, nothing else touches the setup layer, and
@@ -51,7 +51,7 @@
     [ -f "${dir}/setup/cache.sh" ] || { echo "::error::factory-setup incomplete (local zip, no setup/cache.sh)"; exit 1; }
     [ -f "${dir}/configs/pr_review.json" ] || { echo "::error::factory-setup incomplete (local zip, no configs/)"; exit 1; }
     echo "→ factory-setup from LOCAL zip ${FACTORY_SETUP_ZIP} (FACTORY_ROOT=${dir})"
-    # NOTE: sealed mode sets NO RESOLVED_AGENTS_TAG — there is no release
+    # NOTE: local mode sets NO RESOLVED_AGENTS_TAG — there is no release
     # tag to pin. Callers that ALSO consume runtime packs via
     # DMTOOLS_PACK_REGISTRY must pin the registry knob themselves
     # (AGENTS_KNOB / vars.AGENTS_VERSION); local-zip pack consumers
