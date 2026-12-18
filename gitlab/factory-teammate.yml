@@ -393,10 +393,20 @@
         while IFS= read -r env_value; do export PATH="$env_value:$PATH"; done < "$GITHUB_PATH"
         : > "$GITHUB_PATH"
       }
+      # Local mode (upstream #109): FACTORY_SETUP_ZIP — a pipeline variable,
+      # repo-relative path to a committed factory-setup zip (+ .sha256
+      # sidecar) — unpacks the local artifact instead of downloading from
+      # IstiN/dmtools-agents (sealed deployments, zero-fetch). The fetch
+      # script verifies the sidecar when present and sets NO
+      # RESOLVED_AGENTS_TAG (no tag exists) — the registry export below is
+      # therefore conditional.
       AGENTS_KNOB="$AGENTS_VERSION" PACK_TAG="${DMTOOLS_PACK_REGISTRY:-}" \
+        FACTORY_SETUP_ZIP="${FACTORY_SETUP_ZIP:-}" \
         bash -e "$RUNNER_TEMP/factory-kit/scripts/fetch-factory-setup.sh"
       import_env
-      export DMTOOLS_PACK_REGISTRY="https://github.com/IstiN/dmtools-agents/releases/download/$RESOLVED_AGENTS_TAG"
+      if [ -n "${RESOLVED_AGENTS_TAG:-}" ]; then
+        export DMTOOLS_PACK_REGISTRY="https://github.com/IstiN/dmtools-agents/releases/download/$RESOLVED_AGENTS_TAG"
+      fi
       bash -e "$RUNNER_TEMP/factory-kit/scripts/resolve-dmtools-version.sh"
       import_env
       bash -e "$RUNNER_TEMP/factory-kit/scripts/install-dmtools-cli.sh"
