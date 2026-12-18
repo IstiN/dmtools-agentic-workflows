@@ -1010,6 +1010,7 @@ test('local mode: FACTORY_SETUP_ZIP reaches the fetch script; a missing RESOLVED
       ${func[1].replace(/^ {6}/gm, '')}
       ${block[0].replace(/^ {6}/gm, '')}
       printf 'REGISTRY=<%s>\\n' "\${DMTOOLS_PACK_REGISTRY-}"
+      printf 'GOT_ZIP=<%s>\\n' "\${GOT_ZIP-}"
     `], { encoding: 'utf8' });
     rmSync(dir, { recursive: true, force: true });
     return res;
@@ -1018,9 +1019,12 @@ test('local mode: FACTORY_SETUP_ZIP reaches the fetch script; a missing RESOLVED
   assert.equal(dl.status, 0, dl.stderr);
   assert.match(dl.stdout, /REGISTRY=<https:\/\/github\.com\/IstiN\/dmtools-agents\/releases\/download\/agents-rel-9>/,
     'download mode still pins the registry to the resolved setup tag');
-  const local = run('echo "FACTORY_ROOT=stub-root" >> "$GITHUB_ENV"',
+  const local = run('echo "FACTORY_ROOT=stub-root" >> "$GITHUB_ENV"\n' +
+    'echo "GOT_ZIP=${FACTORY_SETUP_ZIP:-}" >> "$GITHUB_ENV"',
     'export FACTORY_SETUP_ZIP=".dmtools/factory-setup.zip"');
   assert.equal(local.status, 0, local.stderr);
   assert.match(local.stdout, /REGISTRY=<>/,
     'local mode sets no registry (no tag exists) and must not die on the unbound variable');
+  assert.match(local.stdout, /GOT_ZIP=<\.dmtools\/factory-setup\.zip>/,
+    'FACTORY_SETUP_ZIP genuinely reaches the fetch script environment (round-trip via import_env)');
 });
