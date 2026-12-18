@@ -987,3 +987,40 @@ test('scan arms agent:rework once per red machine-authored MR head and escalates
     }
   }
 });
+
+test('local mode: FACTORY_SETUP_ZIP reaches the fetch script; a missing RESOLVED_AGENTS_TAG (sealed zip sets none, upstream #109) skips the registry instead of dying on the unbound variable', () => {
+  const block = yaml.match(
+    /AGENTS_KNOB="\$AGENTS_VERSION"[^\n]*\n\s*FACTORY_SETUP_ZIP="\$\{FACTORY_SETUP_ZIP:-\}"[^\n]*\n\s*bash -e "\$RUNNER_TEMP\/factory-kit\/scripts\/fetch-factory-setup\.sh"\n\s*import_env\n\s*if \[ -n "\$\{RESOLVED_AGENTS_TAG:-\}" \]; then\n\s*export DMTOOLS_PACK_REGISTRY[^\n]*\n\s*fi\n/,
+  );
+  assert.ok(block, 'fetch passthrough + import_env + guarded registry block');
+  const func = yaml.match(/(import_env\(\) \{[\s\S]*?\n\s*\}\n)/);
+  assert.ok(func, 'import_env definition present');
+  const run = (stubBody, extraEnv = '') => {
+    const dir = mkdtempSync(join(tmpdir(), 'gl-local-'));
+    mkdirSync(join(dir, 'factory-kit', 'scripts'), { recursive: true });
+    writeFileSync(join(dir, 'factory-kit', 'scripts', 'fetch-factory-setup.sh'),
+      '#!/usr/bin/env bash\nset -eu\n' + stubBody);
+    const res = spawnSync('bash', ['-c', `
+      set -euo pipefail
+      export RUNNER_TEMP="${dir}" GITHUB_WORKSPACE="${dir}/ws"
+      export GITHUB_ENV="${dir}/env" GITHUB_PATH="${dir}/path"
+      touch "$GITHUB_ENV" "$GITHUB_PATH"
+      export AGENTS_VERSION="latest"
+      ${extraEnv}
+      ${func[1].replace(/^ {6}/gm, '')}
+      ${block[0].replace(/^ {6}/gm, '')}
+      printf 'REGISTRY=<%s>\\n' "\${DMTOOLS_PACK_REGISTRY-}"
+    `], { encoding: 'utf8' });
+    rmSync(dir, { recursive: true, force: true });
+    return res;
+  };
+  const dl = run('echo "RESOLVED_AGENTS_TAG=agents-rel-9" >> "$GITHUB_ENV"');
+  assert.equal(dl.status, 0, dl.stderr);
+  assert.match(dl.stdout, /REGISTRY=<https:\/\/github\.com\/IstiN\/dmtools-agents\/releases\/download\/agents-rel-9>/,
+    'download mode still pins the registry to the resolved setup tag');
+  const local = run('echo "FACTORY_ROOT=stub-root" >> "$GITHUB_ENV"',
+    'export FACTORY_SETUP_ZIP=".dmtools/factory-setup.zip"');
+  assert.equal(local.status, 0, local.stderr);
+  assert.match(local.stdout, /REGISTRY=<>/,
+    'local mode sets no registry (no tag exists) and must not die on the unbound variable');
+});
