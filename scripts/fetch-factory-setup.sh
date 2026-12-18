@@ -21,6 +21,44 @@
     ln -sfn "${GITHUB_WORKSPACE}/factory-agents" "${RUNNER_TEMP}/factory-setup"
     exit 0
   fi
+  # Local mode: a caller-supplied LOCAL factory-setup zip is unpacked
+  # instead of downloading from IstiN/dmtools-agents — the "secure
+  # deployment" shape (artifact + .sha256 sidecar committed in the consumer
+  # repo; update = replace BOTH, nothing else touches the setup layer, and
+  # a casual in-place edit is impossible by construction). Tree mode stays
+  # FIRST: a mounted tree still wins over everything.
+  # The .sha256 sidecar is checked when present (sha256sum-format "<hash>
+  # <name>", only the hash is compared — the consumer may rename the zip).
+  # sha256sum is a given on runners; shasum -a 256 is the macOS fallback so
+  # local A/B runs exercise this branch too.
+  if [ -n "${FACTORY_SETUP_ZIP:-}" ]; then
+    [ -f "${FACTORY_SETUP_ZIP}" ] || { echo "::error::FACTORY_SETUP_ZIP set but not found: ${FACTORY_SETUP_ZIP}"; exit 1; }
+    if [ -f "${FACTORY_SETUP_ZIP}.sha256" ]; then
+      expected="$(cut -d' ' -f1 "${FACTORY_SETUP_ZIP}.sha256")"
+      if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "${FACTORY_SETUP_ZIP}" | cut -d' ' -f1)"
+      elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "${FACTORY_SETUP_ZIP}" | cut -d' ' -f1)"
+      else
+        echo "::error::no sha256 tool found — cannot verify ${FACTORY_SETUP_ZIP}.sha256"; exit 1
+      fi
+      [ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "::error::factory-setup zip sha256 mismatch: ${FACTORY_SETUP_ZIP}"; exit 1; }
+    fi
+    dir="${RUNNER_TEMP}/factory-setup"
+    rm -rf "${dir}"
+    mkdir -p "${dir}"
+    unzip -q "${FACTORY_SETUP_ZIP}" -d "${dir}"
+    [ -f "${dir}/setup/cache.sh" ] || { echo "::error::factory-setup incomplete (local zip, no setup/cache.sh)"; exit 1; }
+    [ -f "${dir}/configs/pr_review.json" ] || { echo "::error::factory-setup incomplete (local zip, no configs/)"; exit 1; }
+    echo "→ factory-setup from LOCAL zip ${FACTORY_SETUP_ZIP} (FACTORY_ROOT=${dir})"
+    # NOTE: local mode sets NO RESOLVED_AGENTS_TAG — there is no release
+    # tag to pin. Callers that ALSO consume runtime packs via
+    # DMTOOLS_PACK_REGISTRY must pin the registry knob themselves
+    # (AGENTS_KNOB / vars.AGENTS_VERSION); local-zip pack consumers
+    # (resolver form 1) are unaffected.
+    echo "FACTORY_ROOT=${dir}" >> "$GITHUB_ENV"
+    exit 0
+  fi
   # awf#25 pin parity: a pinned fleet must never float to newest
   # pack content through a floating registry base. AGENTS_KNOB
   # (concrete tag) wins; 'latest'/unset keeps the historical

@@ -57,6 +57,11 @@ on:
         type: string
         required: false
         default: main
+      factory_setup_zip:
+        description: 'Local mode: repo-relative path to a LOCAL factory-setup zip — unpack it instead of downloading from IstiN/dmtools-agents (secure deployments commit artifact + .sha256 sidecar; the sidecar is verified when present). Empty = default (release download; a mounted factory-agents/ tree still wins over everything).'
+        required: false
+        type: string
+        default: ''
       runner:
         description: 'Runner label (self-hosted pools must be visible to the CALLING org)'
         type: string
@@ -447,6 +452,9 @@ jobs:
           # agents-rel-* tag it takes PRECEDENCE over the registry
           # variable for the setup pack AND the runtime pack registry.
           AGENTS_KNOB: ${{ vars.AGENTS_VERSION || 'latest' }}
+          # Local mode (factory_setup_zip input): local artifact instead of
+          # a release download — see scripts/fetch-factory-setup.sh.
+          FACTORY_SETUP_ZIP: ${{ inputs.factory_setup_zip }}
         # Body: scripts/fetch-factory-setup.sh (stage-2 de-bloat — byte-extracted, behavior-identical;
         # delivered via the factory-kit fetch at the invocation ref).
         run: bash -e "${RUNNER_TEMP}/factory-kit/scripts/fetch-factory-setup.sh"
