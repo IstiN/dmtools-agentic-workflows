@@ -35,7 +35,14 @@ release download	file	${CASE}/fixtures/factory-setup-9.zip
 RULES
       printf '[{"tagName":"agents-rel-3"},{"tagName":"other-v1"}]\n' > fixtures/releases.json ;;
     mounted-tree)
-      mkdir -p seed/factory-agents ;;
+      # A VALID tree — the compat branch now integrity-checks it (setup/cache.sh,
+      # configs/pr_review.json), mirroring the zip path's two [ -f ] guards.
+      # An empty tree would fail the NEW script loudly while the OLD one
+      # exits 0 — a red A/B that documents the guard, not a regression.
+      mkdir -p seed/factory-agents/setup seed/factory-agents/configs
+      printf '#!/usr/bin/env bash\n' > seed/factory-agents/setup/cache.sh
+      printf '{"launch":"stub"}\n' > seed/factory-agents/configs/pr_review.json
+      ;;
     no-release) cat > gh_rules.tsv <<RULES
 release list	json	${CASE}/fixtures/releases-empty.json
 RULES
