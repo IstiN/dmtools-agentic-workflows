@@ -7,8 +7,17 @@
   # Compat branch: mounted tree wins, untouched.
   if [ -d "${GITHUB_WORKSPACE}/factory-agents" ]; then
     echo "→ compat: factory-agents/ tree is mounted — it wins (FACTORY_ROOT=tree)"
+    # Integrity guards (C) — same two checks as the zip path. A stale or
+    # partial mounted tree must fail loudly HERE, not later at the
+    # ${RUNNER_TEMP}/factory-setup/ literals (PR #107 evidence run failed
+    # exactly there). Silent on pass, ::error + exit 1 on fail.
+    [ -f "${GITHUB_WORKSPACE}/factory-agents/setup/cache.sh" ] || { echo "::error::compat tree incomplete (no setup/cache.sh) at ${GITHUB_WORKSPACE}/factory-agents"; exit 1; }
+    [ -f "${GITHUB_WORKSPACE}/factory-agents/configs/pr_review.json" ] || { echo "::error::compat tree incomplete (no configs/pr_review.json) at ${GITHUB_WORKSPACE}/factory-agents"; exit 1; }
     echo "FACTORY_ROOT=${GITHUB_WORKSPACE}/factory-agents" >> "$GITHUB_ENV"
     # Backs the 12 ${RUNNER_TEMP}/factory-setup/ literals in factory-teammate.yml (L492–1062) — tree mode must expose the tree where zip mode unpacked.
+    # Deterministic destination (B): drop any pre-existing real dir/symlink first —
+    # bare ln -sfn would silently nest the link INSIDE a real directory (rc=0).
+    rm -rf "${RUNNER_TEMP}/factory-setup"
     ln -sfn "${GITHUB_WORKSPACE}/factory-agents" "${RUNNER_TEMP}/factory-setup"
     exit 0
   fi
