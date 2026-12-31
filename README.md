@@ -442,7 +442,10 @@ loop without its watchdog is the stall we just lived through.
   re-pin + update their guard constants in the same motion.
 - New reusable workflows follow the house pattern: `workflow_call` inputs
   with safe defaults, everything repo-specific parameterized, no versions
-  hardcoded, `concurrency` owned by the caller (never declared inside a
-  reusable unit).
+  hardcoded, single-flight `concurrency` owned by the factory workflow itself
+  (evaluated in the caller's context — a bare literal is already repo-scoped,
+  or scope per target repo via `${{ github.repository }}` / per head via
+  `${{ github.sha }}`; caller stubs stay concurrency-free so a same-name caller
+  group never deadlocks the reusable call).
 - GitLab pipelines: same freeze contract, `gitlab/` namespace,
   mirrored semantics — the stub/pin discipline is CI-system-agnostic.

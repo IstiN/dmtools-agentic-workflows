@@ -73,6 +73,11 @@ on:
         description: 'Runner label (self-hosted pools must be visible to the CALLING org)'
         type: string
         default: 'ubuntu-slim'
+      timeout-minutes:
+        description: "Hard cap for the whole tick job (minutes). A hung tick must not hold the machine-sm single-flight group forever: at the cap GitHub kills the job, the group frees, and the queued next tick runs. Default 30. STRING — reusable inputs are strings here."
+        required: false
+        type: string
+        default: '30'
       dryRun:
         description: "'true' to log the plan without acting (STRING — boolean-typed reusable inputs cannot take expressions, live bisect probes D/E)"
         required: false
@@ -126,6 +131,18 @@ on:
         description: 'Private key (PEM) of the APP_ID GitHub App.'
         required: false
 
+# Single-flight for the SM tick: cron ticks + kicker-dispatched manual ticks
+# serialize per repository instead of racing and double-dispatching rework/review
+# legs (reproduced live 2026-12-31 04:21Z in flutter_agent_harness: parallel
+# manual + cron ticks dispatched duplicate rework runs 52900682923 + 52900683164).
+# GitHub namespaces concurrency groups per repository and evaluates them in the
+# caller's context, so every target repo gets its own independent `machine-sm`
+# queue. Caller stubs MUST stay concurrency-free (a same-name caller group
+# deadlocks the reusable call).
+concurrency:
+  group: machine-sm
+  cancel-in-progress: false
+
 permissions:
   contents: write         # checkout + silent update-branch pushes
   issues: write           # labels + close-issue safety net
@@ -144,6 +161,7 @@ jobs:
   sm:
     name: sm / reconcile
     runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ fromJSON(inputs.timeout-minutes || '30') }}
     steps:
       - name: Checkout target repository
         uses: actions/checkout@v7
